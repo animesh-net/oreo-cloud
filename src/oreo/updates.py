@@ -38,7 +38,7 @@ ACCEPT = ", ".join(
         "application/vnd.docker.distribution.manifest.v2+json",
     )
 )
-TIMEOUT = 15
+TIMEOUT = 30
 
 Opener = Callable[..., object]
 RemoteDigest = Callable[[str], str]
@@ -98,6 +98,16 @@ def _head(url: str, headers: dict, opener: Opener) -> str:
         return response.headers["Docker-Content-Digest"]
 
 
+def _retry_once(call: Callable[[], str]) -> str:
+    """Registry lookups over the Pi's wifi sometimes time out once; a second try usually works."""
+    try:
+        return call()
+    except urllib.error.HTTPError:
+        raise
+    except (TimeoutError, urllib.error.URLError):
+        return call()
+
+
 def remote_digest(ref: str, opener: Opener = urllib.request.urlopen) -> str:
     """The digest the registry serves for `ref` now, logging in with a token when it asks."""
     registry, repository, tag = parse_reference(ref)
@@ -105,7 +115,7 @@ def remote_digest(ref: str, opener: Opener = urllib.request.urlopen) -> str:
     url = f"https://{host}/v2/{repository}/manifests/{tag}"
     headers = {"Accept": ACCEPT}
     try:
-        return _head(url, headers, opener)
+        return _retry_once(lambda: _head(url, headers, opener))
     except urllib.error.HTTPError as error:
         if error.code != 401:
             raise
@@ -117,10 +127,14 @@ def remote_digest(ref: str, opener: Opener = urllib.request.urlopen) -> str:
     login = _credentials(registry)
     if login:
         token_request.add_header("Authorization", f"Basic {login}")
-    with opener(token_request, timeout=TIMEOUT) as response:
-        body = json.load(response)
+
+    def fetch_token() -> str:
+        with opener(token_request, timeout=TIMEOUT) as response:
+            return response.read()
+
+    body = json.loads(_retry_once(fetch_token))
     headers["Authorization"] = f"Bearer {body.get('token') or body['access_token']}"
-    return _head(url, headers, opener)
+    return _retry_once(lambda: _head(url, headers, opener))
 
 
 def _local_digests(run: net.Runner, ref: str) -> set[str]:
