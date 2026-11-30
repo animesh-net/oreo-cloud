@@ -47,15 +47,26 @@ def parent_disk(partition: str, sys_block: Path = Path("/sys/class/block")) -> s
     return Path(os.path.realpath(sys_block / partition)).parent.name
 
 
-def read_smart(device: str) -> dict | None:
+def _smartctl(device: str, device_type: str | None) -> dict | None:
     command = ["smartctl", "-H", "-A", "-j", device]
-    if "nvme" not in device:
-        command[1:1] = ["-d", "sat"]  # the SSD sits behind a USB-SATA bridge
+    if device_type:
+        command[1:1] = ["-d", device_type]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
         return json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
+
+
+def read_smart(device: str) -> dict | None:
+    # A SATA SSD sits behind a USB bridge, and bridges differ in which pass-through they
+    # support, or answer the first command after idle with an error, so try each type twice.
+    types = [None] if "nvme" in device else ["sat", "sat,12", "usbjmicron", "sat"]
+    for device_type in types:
+        smart = _smartctl(device, device_type)
+        if smart and "smart_status" in smart:
+            return smart
+    return None
 
 
 def human(size: float) -> str:
