@@ -22,6 +22,12 @@ def serve(socket_path, status, body):
             self.end_headers()
             self.wfile.write(payload)
 
+        def do_POST(self):
+            self.server.paths.append(f"POST {self.path}")
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def address_string(self):
             return "unix"
 
@@ -61,3 +67,23 @@ def test_http_error_raises(socket_path):
 def test_missing_socket_raises(socket_path):
     with pytest.raises(docker_api.DockerError, match="cannot reach Docker"):
         docker_api.list_containers(str(socket_path))
+
+
+@pytest.mark.parametrize("status", [204, 304])
+def test_stop_and_start_post_to_the_container(socket_path, status):
+    server = serve(socket_path, status, {})
+    try:
+        docker_api.stop_container("abc", str(socket_path))
+        docker_api.start_container("abc", str(socket_path))
+        assert server.paths == ["POST /containers/abc/stop?t=30", "POST /containers/abc/start"]
+    finally:
+        server.shutdown()
+
+
+def test_start_failure_raises(socket_path):
+    server = serve(socket_path, 500, {})
+    try:
+        with pytest.raises(docker_api.DockerError, match="HTTP 500"):
+            docker_api.start_container("abc", str(socket_path))
+    finally:
+        server.shutdown()
