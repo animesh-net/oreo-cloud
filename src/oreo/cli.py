@@ -16,6 +16,7 @@ from oreo import (
     net,
     notify,
     power,
+    remount,
     scheduler,
     settings,
     sites,
@@ -83,6 +84,12 @@ def _cmd_drives(args: argparse.Namespace) -> int:
             alerts.notify_on_change("drives", "Drives", checks)
         except (notify.NotifyError, OSError) as error:
             print(f"oreo: {error}", file=sys.stderr)
+    return 0 if all_ok(checks) else 1
+
+
+def _cmd_remount(args: argparse.Namespace) -> int:
+    checks = remount.run_once()
+    _report(checks, False)
     return 0 if all_ok(checks) else 1
 
 
@@ -178,6 +185,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--notify", action="store_true", help="alert via ntfy when the result changes"
     )
     drives_cmd.set_defaults(handler=_cmd_drives)
+
+    remount_cmd = commands.add_parser(
+        "remount",
+        help="remount a data drive that dropped off USB after checking its filesystem, as the "
+        "agent does every minute (needs the privileged agent service)",
+    )
+    remount_cmd.set_defaults(handler=_cmd_remount)
 
     backup_cmd = commands.add_parser(
         "backup",
