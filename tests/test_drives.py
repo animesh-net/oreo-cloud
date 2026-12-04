@@ -137,3 +137,20 @@ def test_drives_command_prints_report_lines(host, monkeypatch, capsys):
     monkeypatch.setattr(drives, "run", lambda: [Check("Data", True, "healthy")])
     assert cli.main(["drives"]) == 0
     assert capsys.readouterr().out == "✅ Data: healthy\n"
+
+
+def test_read_smart_tries_the_next_bridge_type_when_one_fails(monkeypatch):
+    tried = []
+
+    def fake(device, device_type):
+        tried.append(device_type)
+        return ata() if device_type == "sat,12" else None
+
+    monkeypatch.setattr(drives, "_smartctl", fake)
+    assert drives.read_smart("/dev/sdb") == ata()
+    assert tried == ["sat", "sat,12"]
+
+
+def test_read_smart_gives_up_when_no_type_answers(monkeypatch):
+    monkeypatch.setattr(drives, "_smartctl", lambda device, device_type: None)
+    assert drives.read_smart("/dev/sdb") is None
