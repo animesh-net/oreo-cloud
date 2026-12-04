@@ -227,3 +227,24 @@ def test_reboot_check_survives_an_unreadable_host(monkeypatch):
 
     monkeypatch.setattr(updates, "HOST", Unreadable())
     assert updates.reboot_needed() is False
+
+
+def test_remote_digest_retries_once_after_a_timeout():
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request)
+        if len(calls) == 1:
+            raise TimeoutError("The read operation timed out")
+        return Response({"Docker-Content-Digest": "sha256:x"})
+
+    assert updates.remote_digest("caddy:2", opener) == "sha256:x"
+    assert len(calls) == 2
+
+
+def test_remote_digest_gives_up_after_a_second_timeout():
+    def opener(request, timeout):
+        raise TimeoutError("The read operation timed out")
+
+    with pytest.raises(TimeoutError):
+        updates.remote_digest("caddy:2", opener)
